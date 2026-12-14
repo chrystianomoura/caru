@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Peneira de fotos</title>
+<style>
+  :root { --fg:#1f2328; --mut:#6b7280; --bd:#e5e7eb; --bg:#f8f9fa; --ok:#16a34a; --bad:#dc2626; --warn:#d97706; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; color:var(--fg); background:var(--bg); }
+  header { background:#fff; border-bottom:1px solid var(--bd); padding:16px 24px; position:sticky; top:0; z-index:5; }
+  h1 { margin:0; font-size:18px; }
+  h1 small { font-weight:400; color:var(--mut); font-size:12px; margin-left:6px; }
+  .sub { margin:2px 0 12px; color:var(--mut); font-size:12px; }
+  .row { display:flex; flex-wrap:wrap; gap:18px; align-items:end; }
+  .btn { display:inline-block; background:#111827; color:#fff; border-radius:8px; padding:8px 14px; cursor:pointer; font-weight:600; border:0; font-size:13px; }
+  .btn.sec { background:#fff; color:var(--fg); border:1px solid var(--bd); }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .ctl { display:flex; flex-direction:column; gap:2px; min-width:170px; }
+  .ctl label { font-size:12px; color:var(--mut); }
+  .ctl b { color:var(--fg); }
+  input[type=range] { width:100%; }
+  #status { font-size:12px; color:var(--mut); margin-top:10px; min-height:16px; }
+  #bar { height:3px; background:var(--bd); margin-top:6px; border-radius:2px; overflow:hidden; display:none; }
+  #bar i { display:block; height:100%; width:0; background:#111827; }
+  #sum { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  .chip { background:var(--bg); border:1px solid var(--bd); border-radius:999px; padding:3px 10px; font-size:12px; }
+  .chip b { font-size:13px; }
+  main { padding:20px 24px 60px; }
+  .empty { color:var(--mut); padding:40px 0; text-align:center; }
+  section.g { background:#fff; border:1px solid var(--bd); border-radius:10px; padding:12px 14px; margin-bottom:14px; }
+  section.g h3 { margin:0 0 10px; font-size:13px; font-weight:600; }
+  section.g h3 span { color:var(--mut); font-weight:400; }
+  section.g h3 em { color:var(--warn); font-style:normal; font-weight:500; margin-left:8px; }
+  .grid { display:flex; flex-wrap:wrap; gap:10px; }
+  figure { margin:0; width:150px; position:relative; cursor:pointer; }
+  figure img { width:150px; height:112px; object-fit:cover; border-radius:6px; display:block; border:3px solid transparent; background:#e5e7eb; }
+  figure.pick img { border-color:var(--ok); }
+  figure.rej img, figure.dup img { opacity:.45; }
+  figure.rej.pick img, figure.dup.pick img { opacity:1; }
+  figcaption { font-size:11px; color:var(--mut); margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tag { position:absolute; left:6px; top:6px; font-size:10px; font-weight:700; padding:1px 6px; border-radius:4px; color:#fff; background:#6b7280; }
+  figure.pick .tag { background:var(--ok); }
+  figure.rej .tag { background:var(--bad); }
+  figure.dup .tag { background:#6b7280; }
+  .meta { position:absolute; right:6px; top:6px; font-size:10px; background:rgba(0,0,0,.55); color:#fff; padding:0 5px; border-radius:4px; }
+  .hint { font-size:12px; color:var(--mut); margin-top:2px; }
+  .tog { position:absolute; right:6px; top:88px; font-size:11px; font-weight:700; border:0; border-radius:5px; padding:3px 8px; cursor:pointer; background:rgba(0,0,0,.65); color:#fff; }
+  .tog:hover { background:#000; }
+  #view { position:fixed; inset:0; z-index:20; background:rgba(0,0,0,.94); display:flex; flex-direction:column; color:#fff; }
+  #view[hidden] { display:none; }
+  #vbar { display:flex; gap:10px; align-items:center; padding:10px 16px; flex-wrap:wrap; }
+  #vinfo { flex:1; font-size:13px; }
+  #vbar button { background:#2a2a2a; color:#fff; border:0; border-radius:8px; padding:8px 14px; font:600 13px inherit; cursor:pointer; }
+  #vbar #vtog.on { background:var(--ok); }
+  #vstage { flex:1; min-height:0; overflow:auto; display:flex; }
+  #vimg { margin:auto; max-width:100%; max-height:100%; cursor:zoom-in; }
+  #vimg[hidden], #vspin[hidden] { display:none; }
+  #vspin { margin:auto; width:56px; height:56px; border-radius:50%; border:5px solid #444; border-top-color:#fff; animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  #vstage.zoom #vimg { max-width:none; max-height:none; cursor:zoom-out; }
+  body { background:#e9eaee; font-size:15px; }
+  [hidden] { display:none !important; }
+  .wrap { padding:28px 16px 60px; }
+  #steps { display:flex; justify-content:center; gap:8px; flex-wrap:wrap; margin-bottom:22px; }
+  #steps span { display:flex; align-items:center; gap:8px; padding:6px 14px; border-radius:99px; background:#fff; font-size:13px; color:#777; }
+  #steps b { width:22px; height:22px; border-radius:50%; display:grid; place-items:center; background:#e3e5ea; font-size:12px; }
+  #steps .now { color:#20222a; font-weight:700; } #steps .now b { background:#4f6bed; color:#fff; } #steps .ok b { background:#1fa971; color:#fff; }
+  .card { background:#fff; border-radius:22px; max-width:640px; margin:auto; padding:34px; text-align:center; box-shadow:0 14px 40px rgba(30,30,60,.1); }
+  .card.wide { max-width:1100px; text-align:left; }
+  .card h2 { margin:0 0 6px; font-size:24px; } .card p { margin:0 0 20px; color:#666; }
+  .card button { font-family:inherit; cursor:pointer; } .card button:disabled { opacity:.45; cursor:default; }
+  .gbtn { display:inline-flex; align-items:center; gap:12px; background:#fff; color:#1f1f1f; border:1px solid #747775; border-radius:999px; padding:11px 22px 11px 16px; font-weight:600; font-size:15px; box-shadow:0 1px 2px rgba(0,0,0,.12); }
+  .gbtn svg { width:20px; height:20px; }
+  .field { width:100%; border:2px solid #d5d7de; border-radius:12px; padding:11px 14px; font:inherit; }
+  .field:focus { outline:none; border-color:#4f6bed; }
+  .card p.ask { margin:22px 0 10px; color:inherit; }
+  .qty { display:inline-flex; align-items:center; gap:6px; height:60px; padding:6px; border-radius:999px; background:#f1f2f6; border:2px solid transparent; transition:border-color .15s, background .15s; }
+  .qty:focus-within { background:#fff; border-color:#4f6bed; box-shadow:0 0 0 4px rgba(79,107,237,.14); }
+  .qty button { flex:none; width:44px; height:44px; border-radius:50%; border:0; background:#fff; color:#20222a; font-size:22px; line-height:1; box-shadow:0 1px 4px rgba(30,30,60,.14); }
+  .qty button:hover { background:#20222a; color:#fff; }
+  .qty label { display:flex; flex-direction:column; align-items:center; justify-content:center; min-width:112px; cursor:text; }
+  .qty input { width:4ch; height:28px; line-height:28px; border:0; background:none; padding:0; text-align:center; font-family:inherit; font-size:26px; font-weight:800; color:#20222a; outline:none; }
+  .qty input::placeholder { color:#b7bac6; }
+  .qty input:focus::placeholder { color:transparent; }
+  .qty span { font-size:12px; line-height:14px; color:#777; }
+  .quick { display:flex; justify-content:center; gap:8px; margin-top:12px; }
+  .quick button { border:1px solid #d9dbe3; background:#fff; border-radius:999px; padding:5px 16px; font-weight:600; font-size:13px; color:#444; }
+  .quick button:hover { border-color:#4f6bed; color:#4f6bed; }
+  .hint { font-size:12px; color:#777; margin-top:10px; text-align:center; }
+  .go { margin-top:24px; }
+  .primary { background:#20222a; color:#fff; border:0; border-radius:12px; padding:12px 26px; font-weight:700; font-size:15px; }
+  #bar { display:block; height:10px; border-radius:99px; background:#dcdee5; margin:0; }
+  #bar i { background:linear-gradient(90deg,#4f6bed,#1fa971); }
+  #status { font-size:13px; color:#666; margin-top:14px; text-align:center; }
+  #status:empty { display:none; }
+  .fact { margin-top:22px; padding:16px 20px; background:#f7f8fa; border-radius:16px; min-height:104px; }
+  .fact small { display:block; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.07em; color:#4f6bed; }
+  .card .fact p { margin:8px 0 0; color:#20222a; font-size:16px; }
+  .link { background:none; border:0; color:#4f6bed; text-decoration:underline; font-size:13px; padding:0; }
+  .head { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+  .pills { display:flex; flex-wrap:wrap; gap:10px; margin:0 0 8px; }
+  .pill { display:flex; align-items:center; gap:10px; border-radius:999px; padding:8px 18px 8px 10px; border:1px solid #e1e3ea; background:#f7f8fa; }
+  .pill b { min-width:36px; height:36px; padding:0 8px; border-radius:999px; display:grid; place-items:center; background:#fff; font-size:17px; }
+  .pill span { font-size:13px; font-weight:700; line-height:1.25; } .pill small { display:block; font-weight:400; color:#666; font-size:12px; }
+  .pill.red { background:#fdeeee; border-color:#f2c4c4; } .pill.red b { background:#dc2626; color:#fff; }
+  .pill.gray { background:#f0f1f4; } .pill.gray b { background:#6b7280; color:#fff; }
+  .pill.green { background:#e7f6ec; border-color:#bfe3cb; } .pill.green b { background:#1fa971; color:#fff; }
+  .adjust { margin-top:14px; padding:16px; background:#f7f8fa; border-radius:20px; text-align:center; }
+  .adjust .row { display:flex; flex-wrap:wrap; gap:14px; align-items:center; justify-content:center; }
+  .adjust .qty { background:#fff; border-color:#e1e3ea; }
+  .adjust .qty:focus-within { border-color:#4f6bed; }
+  .adjust .qty button { background:#f1f2f6; box-shadow:none; }
+  .adjust .qty button:hover { background:#20222a; }
+  .send { display:inline-flex; align-items:center; gap:12px; border:0; height:60px; border-radius:999px; padding:0 26px 0 12px; color:#fff; text-align:left; background:linear-gradient(135deg,#1fa971,#0f7a5a); box-shadow:0 8px 20px rgba(15,122,90,.35); }
+  .send .ic { width:38px; height:38px; border-radius:50%; background:rgba(255,255,255,.18); display:grid; place-items:center; }
+  .send b { display:block; font-size:15px; } .send small { opacity:.85; font-size:12px; }
+  #done { margin-top:12px; background:#e7f6ec; color:#14532d; border-radius:12px; padding:12px 16px; font-weight:600; }
+  main { padding:14px 0 0; }
+  main section.g { border-radius:16px; }
+  #view button { font-family:inherit; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav id="steps" aria-label="Etapas"><span><b>1</b>Entrar</span><span><b>2</b>Pasta e quantidade</span><span><b>3</b>Analisando</span><span><b>4</b>Conferir e copiar</span></nav>
+<div class="card" id="card">
+  <section id="s1">
+    <h2>Vamos peneirar um ensaio</h2>
+    <p>Primeiro, conecte o seu Google Drive. As fotos são lidas só na memória e nada é apagado nem movido.</p>
+    <button class="gbtn" id="login"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.2C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.7 6c4.5-4.2 6.9-10.4 6.9-17.7z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.5-.8-3-.8-4.6s.3-3.200.8-4.6l-7.900-6.200C1 16.400 0 20.100 0 24s1 7.600 2.600 10.800z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.800l-7.7-6c-2.200 1.400-4.900 2.300-8.200 2.300-6.300 0-11.6-4.200-13.5-9.9l-7.9 6.100C6.500 42.600 14.6 48 24 48z"/></svg> Entrar com o Google</button>
+  </section>
+  <section id="s2" hidden>
+    <h2>Qual ensaio e quantas fotos?</h2>
+    <p>Abra a pasta no Drive e copie o endereço.</p>
+    <input class="field" id="link" type="text" placeholder="Cole aqui o link da pasta do ensaio" aria-label="Link da pasta do ensaio">
+    <p class="ask"><b>Quantas fotos você quer?</b></p>
+    <div id="slot2"><div id="qtybox">
+      <div class="qty"><button type="button" id="minus" aria-label="Menos">−</button><label><input id="tgt" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="0" aria-label="Quantas fotos você quer"><span>fotos</span></label><button type="button" id="plus" aria-label="Mais">+</button></div>
+    </div></div>
+    <div class="quick" aria-label="Sugestões"><button type="button" data-q="30">30</button><button type="button" data-q="60">60</button><button type="button" data-q="95">95</button></div>
+    <div class="hint">Mínimo 10 fotos</div>
+    <div class="go"><button class="primary" id="open" disabled>Analisar fotos</button></div>
+  </section>
+  <section id="s3" hidden>
+    <h2>Um instante…</h2>
+    <p>Procurando fotos tremidas e poses repetidas.</p>
+    <div id="bar"><i></i></div>
+    <div class="fact" aria-live="polite"><small>Enquanto isso, uma curiosidade nada a ver</small><p id="fact"></p></div>
+  </section>
+  <section id="s4" hidden>
+    <div class="head"><h2>Confira a escolha</h2><button type="button" class="link" id="again">Analisar outra pasta</button></div>
+    <p id="resume"></p>
+    <div id="sum" class="pills"></div>
+    <div class="adjust"><div class="row"><div id="slot4"></div>
+      <button class="send" id="send" disabled><span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><path d="M9 13.5l2 2 4-4"/></svg></span><span><b>Copiar para Definitivas</b><small id="sendinfo"></small></span></button></div>
+      <div class="hint">Mude o número e a seleção se ajusta · mínimo 10 fotos</div>
+    </div>
+    <div id="done" hidden></div>
+  </section>
+  <div id="status" role="status"></div>
+  <button type="button" class="link" id="relogin" hidden>Entrar com o Google de novo</button>
+  <main id="out" hidden></main>
+</div>
+</div>
+
+<div id="view" hidden role="dialog" aria-label="Foto ampliada">
+  <div id="vbar"><button id="vprev">← Anterior</button><button id="vnext">Próxima →</button><div id="vinfo"></div><button id="vtog"></button><button id="vclose">Fechar (Esc)</button></div>
+  <div id="vstage"><div id="vspin" role="status" aria-label="Carregando" hidden></div><img id="vimg" alt=""></div>
+</div>
+
+<script src="https://accounts.google.com/gsi/client"></script>
+<script type="module">
+const $ = s => document.querySelector(s);
+const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+const MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+
+let landmarker = null, faceNote = "";
+let photos = [];            // {name, url, sharp, faceSharp, hasFace, sig}
+const overrides = new Map(); // name -> true/false (escolha manual)
+let analysis = null;
+const MIN = 10;             // menor quantidade que dá para pedir
+let took = 0;
+let target = 0;             // última quantidade válida digitada
+const typed = () => { const v = parseInt($("#tgt").value, 10); return v >= MIN ? v : 0; };
+const FACTS = [
+  "Um dia em Vênus dura mais do que um ano em Vênus. A segunda-feira de lá é interminável.",
+  "Polvos têm três corações. E nenhum deles precisa escolher foto.",
+  "Tubarões existem há mais tempo do que as árvores.",
+  "O vombate faz cocô em forma de cubo. A ciência investigou isso a sério.",
+  "Bananas são levemente radioativas, por causa do potássio. Pode continuar comendo.",
+  "Um raio chega a ser várias vezes mais quente que a superfície do Sol.",
+  "A luz do Sol leva cerca de 8 minutos para chegar até aqui. A sua análise é mais rápida… quase sempre.",
+  "Há mais árvores na Terra do que estrelas na Via Láctea.",
+  "Lontras-marinhas às vezes dormem de mãos dadas para não se afastarem.",
+  "Flamingos comem com a cabeça de ponta-cabeça.",
+  "Cleópatra viveu mais perto da ida à Lua do que da construção da Grande Pirâmide.",
+  "Mel bem guardado praticamente não estraga."
+];
+let factTimer = null, factAt = Math.floor(Math.random() * FACTS.length);
+function facts(on) {
+  clearInterval(factTimer);
+  if (!on) return;
+  const next = () => { $("#fact").textContent = FACTS[factAt++ % FACTS.length]; };
+  next(); factTimer = setInterval(next, 6000);
+}
+function setStep(n) {
+  facts(n === 3);
+  [1, 2, 3, 4].forEach(i => $("#s" + i).hidden = i !== n);
+  $("#out").hidden = n !== 4;
+  $("#card").classList.toggle("wide", n === 4);
+  if (n === 2 || n === 4) $("#slot" + n).appendChild($("#qtybox"));
+  [...$("#steps").children].forEach((s, i) => { s.className = i + 1 === n ? "now" : i + 1 < n ? "ok" : ""; s.firstElementChild.textContent = i + 1 < n ? "✓" : i + 1; });
+}
+const askQty = () => { $("#status").textContent = `Digite quantas fotos você quer (no mínimo ${MIN}).`; };
+
+async function loadFace() {
+  try {
+    $("#status").textContent = "Carregando detector de rostos…";
+    const { FilesetResolver, FaceLandmarker } = await import(`${MP}/vision_bundle.mjs`);
+    const fs = await FilesetResolver.forVisionTasks(`${MP}/wasm`);
+    landmarker = await FaceLandmarker.createFromOptions(fs, {
+      baseOptions: { modelAssetPath: MODEL, delegate: "CPU" },
+      runningMode: "IMAGE", numFaces: 6
+    });
+  } catch (e) {
+    console.warn("Face detector indisponível", e);
+    faceNote = " (detector de rostos indisponível: só desfoque e repetição)";
+  }
+}
+
+function gray(ctx, w, h) {
+  const d = ctx.getImageData(0, 0, w, h).data, g = new Float32Array(w * h);
+  for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = 0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2];
+  return g;
+}
+function lapVar(g, w, h) {
+  let s = 0, s2 = 0, n = 0;
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x, v = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - w] - g[i + w];
+    s += v; s2 += v * v; n++;
+  }
+  const m = s / n; return s2 / n - m * m;
+}
+const dist = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; };
+const pct = (arr, p) => { const a = [...arr].sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(p * (a.length - 1)))]; };
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const stem = n => n.replace(/\.[^.]+$/, "");
+
+async function extract(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const L = 1024, sc = Math.min(1, L / Math.max(bmp.width, bmp.height));
+  const w = Math.round(bmp.width * sc), h = Math.round(bmp.height * sc);
+  const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+  const ctx = cv.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(bmp, 0, 0, w, h); bmp.close();
+
+  const sharp = lapVar(gray(ctx, w, h), w, h);
+
+  // assinatura pequena para comparar "mesma pose"
+  const sc2 = document.createElement("canvas"); sc2.width = 24; sc2.height = 24;
+  const c2 = sc2.getContext("2d", { willReadFrequently: true });
+  c2.drawImage(cv, 0, 0, 24, 24);
+  const raw = c2.getImageData(0, 0, 24, 24).data, sig = new Float32Array(24 * 24 * 3);
+  for (let i = 0, j = 0; i < raw.length; i += 4) { sig[j++] = raw[i]; sig[j++] = raw[i + 1]; sig[j++] = raw[i + 2]; }
+
+  // rosto: nitidez no rosto (olho fechado não é avaliado: em ensaio de bebê é o normal)
+  let hasFace = false, faceSharp = null;
+  if (landmarker) {
+    try {
+      const r = landmarker.detect(cv);
+      let best = null;
+      (r.faceLandmarks || []).forEach(lm => {
+        let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+        for (const p of lm) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+        if (x1 - x0 < 0.05) return;                       // rosto minúsculo: ignora
+        const area = (x1 - x0) * (y1 - y0);
+        if (!best || area > best.area) best = { x0, y0, x1, y1, area };
+      });
+      if (best) {
+        hasFace = true;
+        const mx = (best.x1 - best.x0) * 0.1, my = (best.y1 - best.y0) * 0.1;
+        const sx = Math.max(0, (best.x0 - mx) * w), sy = Math.max(0, (best.y0 - my) * h);
+        const sw = Math.min(w - sx, (best.x1 - best.x0 + 2 * mx) * w), sh = Math.min(h - sy, (best.y1 - best.y0 + 2 * my) * h);
+        const fw = 160, fh = Math.max(16, Math.round(sh * fw / sw));
+        const fc = document.createElement("canvas"); fc.width = fw; fc.height = fh;
+        const fx = fc.getContext("2d", { willReadFrequently: true });
+        fx.drawImage(cv, sx, sy, sw, sh, 0, 0, fw, fh);
+        faceSharp = lapVar(gray(fx, fw, fh), fw, fh);
+      }
+    } catch (e) { console.warn("detect falhou", e); }
+  }
+
+  // miniatura para exibir
+  const tc = document.createElement("canvas"), ts = 360 / Math.max(w, h);
+  tc.width = Math.round(w * ts); tc.height = Math.round(h * ts);
+  tc.getContext("2d").drawImage(cv, 0, 0, tc.width, tc.height);
+  const blob = await new Promise(r => tc.toBlob(r, "image/jpeg", 0.75));
+  return { name: file.name, url: URL.createObjectURL(blob), sharp, faceSharp, hasFace, sig };
+}
+
+const CLIENT_ID = "68046594303-o1f7olhcc1sh32esp13bud0g9doh596h.apps.googleusercontent.com";
+let token = null, folderId = null;
+let byStem = new Map();   // nome sem extensão -> [arquivos do Drive] (JPG + RAW de mesmo nome)
+
+async function api(path, opt = {}) {
+  for (let attempt = 0; ; attempt++) {
+    const r = await fetch("https://www.googleapis.com/drive/v3/" + path, { ...opt, headers: { Authorization: "Bearer " + token, ...(opt.headers || {}) } });
+    if (r.ok) return r;
+    if (r.status === 401) $("#relogin").hidden = false;
+    if (r.status === 401) throw new Error("o login expirou: clique em Entrar com o Google de novo");
+    if ((r.status === 429 || r.status >= 500) && attempt < 3) { await new Promise(s => setTimeout(s, 1000 * 2 ** attempt)); continue; }
+    throw new Error(`o Drive respondeu ${r.status}`);
+  }
+}
+async function listChildren(id) {
+  const out = []; let page = "";
+  do {
+    const q = encodeURIComponent(`'${id}' in parents and trashed=false`);
+    const j = await (await api(`files?q=${q}&pageSize=1000&fields=nextPageToken,files(id,name,size,mimeType)&supportsAllDrives=true&includeItemsFromAllDrives=true${page ? "&pageToken=" + page : ""}`)).json();
+    out.push(...j.files); page = j.nextPageToken;
+  } while (page);
+  return out;
+}
+async function openFolder(link) {
+  const id = (link.match(/folders\/([\w-]+)/) || link.match(/[?&]id=([\w-]+)/) || link.match(/^([\w-]{10,})$/) || [])[1];
+  if (!id) { $("#status").textContent = "Não entendi o link. Abra a pasta no Drive e copie o endereço."; return; }
+  $("#status").textContent = "Listando a pasta…";
+  const files = await listChildren(id);
+  const list = files.filter(f => /\.jpe?g$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  if (!list.length) { $("#status").textContent = "Nenhum JPG encontrado nessa pasta."; return; }
+  folderId = id; byStem = new Map();
+  for (const f of files) { const k = stem(f.name).toLowerCase(); (byStem.get(k) || byStem.set(k, []).get(k)).push(f); }
+  photos.forEach(p => URL.revokeObjectURL(p.url)); photos = []; overrides.clear(); analysis = null;
+  $("#out").innerHTML = ""; $("#sum").innerHTML = "";
+  $("#send").disabled = true;
+  setStep(3); $("#bar i").style.width = "0";
+  if (!landmarker && !faceNote) await loadFace();
+  const t0 = performance.now(), results = new Array(list.length), failed = [];
+  let next = 0, done = 0;
+  const worker = async () => {
+    while (next < list.length) {
+      const i = next++, f = list[i];
+      try {
+        const blob = await (await api(`files/${f.id}?alt=media&supportsAllDrives=true`)).blob();
+        results[i] = { ...await extract(new File([blob], f.name, { type: "image/jpeg" })), id: f.id };
+      } catch (e) { console.warn("Falhou:", f.name, e); failed.push(f.name); }
+      $("#bar i").style.width = (++done / list.length * 100) + "%";
+      $("#status").textContent = `Analisando ${done} de ${list.length}…`;
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  photos = results.filter(Boolean);
+  if (!photos.length) throw new Error("nenhuma foto pôde ser lida");
+  setStep(4);
+  const secs = Math.round((performance.now() - t0) / 1000);
+  took = secs;
+  $("#status").textContent = `${faceNote}` +
+    (failed.length ? ` ATENÇÃO: ${failed.length} não puderam ser lidas (${failed.slice(0, 5).join(", ")}).` : "");
+  render();
+}
+
+function analyze() {
+  const n = photos.length;
+  const T = Math.min(n, target);
+  const medFace = pct(photos.filter(p => p.hasFace).map(p => p.faceSharp), 0.5) || 1;
+  const medFull = pct(photos.filter(p => !p.hasFace).map(p => p.sharp), 0.5) || 1;
+  const score = p => p.hasFace ? p.faceSharp / medFace : p.sharp / medFull;
+  const all = photos.map(score), med = pct(all, 0.5) || 1;
+  const KBLUR = 0.5;
+  const groupsFor = t => {
+    const gs = []; let cur = null, prev = null;
+    photos.forEach((p, i) => {
+      if (cur && dist(p.sig, prev.sig) <= t && dist(p.sig, photos[cur[0]].sig) <= t * 1.8) cur.push(i);
+      else { cur = [i]; gs.push(cur); }
+      prev = p;
+    });
+    return gs;
+  };
+  // 1) o programa escolhe sozinho o quão parecidas as fotos precisam ser para contar como "mesma pose":
+  //    o ideal é ~2 fotos boas por pose, então busca o número de grupos mais perto de alvo/2
+  let groups = groupsFor(22), best = Infinity;
+  for (let t = 8; t <= 50; t += 2) {
+    const gs = groupsFor(t), d = Math.abs(gs.length - T / 2);
+    if (d < best) { best = d; groups = gs; }
+  }
+  // 2) em cada grupo: tremidas/desfocadas (relativo ao grupo) e ordem de preferência
+  //    (1ª = mais nítida, depois as mais diferentes entre si, borradas só por último)
+  const status = photos.map(() => ({ blur: false, pick: false }));
+  const cands = [];
+  groups.forEach(g => {
+    const sc = g.map(i => score(photos[i]));
+    const ref = g.length >= 3 ? pct(sc, 0.75) : med;
+    g.forEach(i => { status[i].blur = score(photos[i]) < KBLUR * ref; });
+    const ok = g.filter(i => !status[i].blur), bad = g.filter(i => status[i].blur);
+    const byScore = (x, y) => score(photos[y]) - score(photos[x]);
+    const sorted = ok.slice().sort(byScore), order = [];
+    if (sorted.length) {
+      order.push(sorted[0]);
+      const top = score(photos[sorted[0]]);
+      let rest = sorted.slice(1);
+      while (rest.length) {
+        const good = rest.filter(i => score(photos[i]) >= 0.7 * top), pool = good.length ? good : rest;
+        let bi = pool[0], bd = -1;
+        for (const c of pool) {
+          const d = Math.min(...order.map(x => dist(photos[c].sig, photos[x].sig)));
+          if (d > bd) { bd = d; bi = c; }
+        }
+        order.push(bi); rest = rest.filter(i => i !== bi);
+      }
+    }
+    bad.sort(byScore).forEach(i => order.push(i));
+    g.fallback = !ok.length;
+    order.forEach((i, r) => cands.push({ i, r: status[i].blur ? 1000 + r : r, q: score(photos[i]) / med }));
+  });
+  // 3) escolher as T melhores: primeiro a melhor de cada pose, depois as segundas, e assim por diante
+  cands.sort((x, y) => x.r - y.r || y.q - x.q);
+  cands.slice(0, T).forEach(c => { status[c.i].pick = true; });
+  analysis = { groups, status, target: T };
+}
+
+const isPick = i => { const o = overrides.get(photos[i].name); return o === undefined ? analysis.status[i].pick : o; };
+
+function render() {
+  if (!photos.length) return;
+  analyze();
+  const { groups, status } = analysis;
+  let keep = 0, blurry = 0, dups = 0;
+  photos.forEach((_, i) => {
+    if (isPick(i)) keep++;
+    else if (status[i].blur) blurry++;
+    else dups++;
+  });
+  const pill = (cls, n, title, why) => `<div class="pill ${cls}"><b>${n}</b><span>${title}<small>${why}</small></span></div>`;
+  $("#resume").textContent = `De ${photos.length} fotos, separei ${keep} (análise em ${took}s). Clique numa foto para ver grande.`;
+  $("#sum").innerHTML =
+    pill("green", keep, "ficam", "vão para Definitivas") +
+    pill("red", blurry, "tremidas ou desfocadas", "saíram por falta de nitidez") +
+    pill("gray", dups, "repetidas", "já há outra da mesma pose") +
+    pill("", groups.length, "grupos de pose", "fotos parecidas ficam juntas");
+  $("#send").disabled = false; $("#done").hidden = true;
+  $("#sendinfo").textContent = `${keep} fotos · os originais não mudam`;
+
+  $("#out").innerHTML = groups.map((g, k) => {
+    const figs = g.map(i => {
+      const p = photos[i], s = status[i], pick = isPick(i), manual = overrides.has(p.name);
+      const cls = pick ? "pick" : s.blur ? "rej" : "dup";
+      const tag = pick ? (manual ? "✓ fica (sua escolha)" : "✓ fica") : s.blur ? "sai · tremida/desfocada" : "sai · repetida";
+      const sc = (p.hasFace ? p.faceSharp : p.sharp);
+      return `<figure class="${cls}" data-i="${i}" title="nitidez ${sc.toFixed(0)}${p.hasFace ? " (rosto)" : ""}">
+        <img src="${p.url}" loading="lazy"><span class="tag">${tag}</span><button class="tog">${pick ? "tirar" : "incluir"}</button><figcaption>${esc(p.name)}</figcaption></figure>`;
+    }).join("");
+    return `<section class="g"><h3>Grupo ${k + 1} <span>· ${g.length} foto${g.length > 1 ? "s" : ""} · ${g.filter(isPick).length} ${g.filter(isPick).length === 1 ? "fica" : "ficam"}, ${g.filter(i => !isPick(i)).length} ${g.filter(i => !isPick(i)).length === 1 ? "sai" : "saem"}</span>${g.fallback ? "<em>todas tremidas/desfocadas — revisar</em>" : ""}</h3><div class="grid">${figs}</div></section>`;
+  }).join("");
+}
+
+// ---- foto ampliada ----
+const full = new Map();   // id -> url do original (guarda só as últimas, para não encher a memória)
+let current = -1;
+const order = () => analysis.groups.flat();   // mesma ordem da tela
+const toggle = i => { overrides.set(photos[i].name, !isPick(i)); render(); };
+function viewInfo() {
+  const i = current, pick = isPick(i), list = order();
+  $("#vinfo").textContent = `${photos[i].name} · ${list.indexOf(i) + 1} de ${list.length} · ${pick ? "fica" : analysis.status[i].blur ? "sai · tremida/desfocada" : "sai · repetida"}`;
+  $("#vtog").textContent = pick ? "✓ Fica (clique para tirar)" : "Sai (clique para incluir)";
+  $("#vtog").className = pick ? "on" : "";
+}
+const loading = on => { $("#vspin").hidden = !on; $("#vimg").hidden = on; };
+async function show(i) {
+  current = i; const p = photos[i];
+  $("#view").hidden = false; $("#vstage").classList.remove("zoom");
+  loading(!full.has(p.id));   // ícone girando enquanto o original não chega
+  if (full.has(p.id)) $("#vimg").src = full.get(p.id); else $("#vimg").removeAttribute("src");
+  viewInfo();
+  if (full.has(p.id)) return;
+  $("#vinfo").textContent += " · carregando o original…";
+  try {
+    const url = URL.createObjectURL(await (await api(`files/${p.id}?alt=media&supportsAllDrives=true`)).blob());
+    full.set(p.id, url);
+    if (full.size > 8) { const [old, u] = full.entries().next().value; full.delete(old); URL.revokeObjectURL(u); }
+    if (current >= 0 && photos[current].id === p.id) { $("#vimg").src = url; loading(false); viewInfo(); }
+  } catch (e) {
+    if (current >= 0 && photos[current].id === p.id) loading(false), $("#vinfo").textContent = `${p.name} · não consegui abrir o original: ${e.message}`;
+  }
+}
+function step(d) { const list = order(), k = list.indexOf(current) + d; if (k >= 0 && k < list.length) show(list[k]); }
+function closeView() { current = -1; $("#view").hidden = true; }
+$("#vprev").addEventListener("click", () => step(-1));
+$("#vnext").addEventListener("click", () => step(1));
+$("#vclose").addEventListener("click", closeView);
+$("#vtog").addEventListener("click", () => { toggle(current); viewInfo(); });
+$("#vimg").addEventListener("click", e => {
+  const stage = $("#vstage"), r = e.target.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+  if (stage.classList.toggle("zoom")) { stage.scrollLeft = fx * e.target.offsetWidth - stage.clientWidth / 2; stage.scrollTop = fy * e.target.offsetHeight - stage.clientHeight / 2; }
+});
+document.addEventListener("keydown", e => {
+  if (current < 0) return;
+  if (e.key === "Escape") closeView();
+  else if (e.key === "ArrowLeft") { e.preventDefault(); step(-1); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); step(1); }
+});
+$("#out").addEventListener("click", e => {
+  const f = e.target.closest("figure"); if (!f) return;
+  if (e.target.closest(".tog")) toggle(+f.dataset.i); else show(+f.dataset.i);
+});
+function signIn() {
+  google.accounts.oauth2.initTokenClient({
+    client_id: CLIENT_ID, scope: "https://www.googleapis.com/auth/drive",
+    callback: r => {
+      if (r.error) { $("#status").textContent = "Login não concluído: " + r.error; return; }
+      token = r.access_token; $("#open").disabled = false; $("#relogin").hidden = true; $("#status").textContent = "";
+      if (!$("#s1").hidden) setStep(2);
+    },
+    error_callback: e => { $("#status").textContent = "Login não concluído: " + e.type; }
+  }).requestAccessToken();
+}
+$("#login").addEventListener("click", signIn);
+$("#relogin").addEventListener("click", signIn);
+$("#again").addEventListener("click", () => { $("#status").textContent = ""; $("#link").value = ""; setStep(2); });
+for (const b of document.querySelectorAll(".quick button")) b.addEventListener("click", () => { $("#tgt").value = b.dataset.q; $("#tgt").dispatchEvent(new Event("input")); });
+$("#tgt").addEventListener("input", () => { $("#tgt").value = $("#tgt").value.replace(/\D/g, ""); });
+$("#tgt").addEventListener("keydown", e => { if (e.key === "ArrowUp") $("#plus").click(); if (e.key === "ArrowDown") $("#minus").click(); });
+for (const [id, d] of [["minus", -1], ["plus", 1]]) $("#" + id).addEventListener("click", () => {
+  const v = parseInt($("#tgt").value, 10);
+  $("#tgt").value = Number.isNaN(v) ? MIN : Math.max(MIN, v + d);
+  $("#tgt").dispatchEvent(new Event("input"));
+});
+$("#open").addEventListener("click", async () => {
+  if (!typed()) { askQty(); $("#tgt").focus(); return; }
+  target = typed();
+  $("#open").disabled = true;
+  try { await openFolder($("#link").value.trim()); }
+  catch (e) { setStep(2); $("#status").textContent = "Não consegui analisar: " + e.message; }
+  finally { $("#open").disabled = false; }
+});
+$("#tgt").addEventListener("input", () => {
+  if (typed()) { target = typed(); $("#status").textContent = ""; render(); }
+  else { askQty(); $("#send").disabled = true; }
+});
+// copia as escolhidas (e os RAWs de mesmo nome) para "Definitivas" dentro da pasta do ensaio; originais ficam intactos
+async function sendChosen() {
+  const files = photos.flatMap((p, i) => isPick(i) ? byStem.get(stem(p.name).toLowerCase()) || [] : []);
+  const raws = files.filter(f => !/\.jpe?g$/i.test(f.name)).length;
+  if (!confirm(`Copiar ${files.length} arquivos${raws ? ` (incluindo ${raws} RAW)` : ""} para a pasta "Definitivas" dentro do ensaio? Os originais não serão alterados.`)) return;
+  const FOLDER = "application/vnd.google-apps.folder";
+  const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  let dir = (await listChildren(folderId)).find(f => f.name === "Definitivas" && f.mimeType === FOLDER);
+  if (!dir) dir = await (await post("files?fields=id&supportsAllDrives=true", { name: "Definitivas", mimeType: FOLDER, parents: [folderId] })).json();
+  const existing = new Set((await listChildren(dir.id)).map(f => f.name));
+  let done = 0, skipped = 0;
+  for (const f of files) {
+    if (existing.has(f.name)) { skipped++; continue; }
+    await post(`files/${f.id}/copy?fields=id&supportsAllDrives=true`, { name: f.name, parents: [dir.id] });
+    $("#status").textContent = `Copiando ${++done + skipped} de ${files.length}…`;
+  }
+  $("#status").textContent = ""; $("#done").hidden = false;
+  $("#done").textContent = `✓ Pronto! ${done} arquivos copiados para "Definitivas"${skipped ? `, ${skipped} já existiam e foram mantidos` : ""}. Os originais não foram alterados.`;
+}
+$("#send").addEventListener("click", async () => {
+  $("#send").disabled = $("#open").disabled = true; $("#done").hidden = true;
+  try { await sendChosen(); }
+  catch (e) { $("#status").textContent = "A cópia parou: " + e.message + ". Clique de novo para continuar de onde parou."; }
+  finally { $("#send").disabled = $("#open").disabled = false; }
+});
+setStep(1);
+</script>
+</body>
+</html>
