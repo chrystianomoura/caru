@@ -117,6 +117,10 @@
   .send .ic { width:38px; height:38px; border-radius:50%; background:rgba(255,255,255,.18); display:grid; place-items:center; }
   .send b { display:block; font-size:15px; } .send small { opacity:.85; font-size:12px; }
   #warn { margin:0 0 14px; background:#fff6dc; color:#7a5300; border-radius:12px; padding:10px 16px; font-weight:600; font-size:14px; }
+  #miss { margin:0 0 14px; background:#fdeeee; border:1px solid #f2c4c4; color:#8a1c1c; border-radius:12px; padding:12px 16px; font-weight:600; font-size:14px; }
+  #miss .acts { display:flex; gap:16px; align-items:center; flex-wrap:wrap; margin-top:10px; }
+  #retry { background:#b91c1c; color:#fff; border:0; border-radius:999px; padding:8px 18px; font-weight:700; }
+  .locked .tog { opacity:.35; pointer-events:none; }
   #done { margin-top:12px; background:#e7f6ec; color:#14532d; border-radius:12px; padding:12px 16px; font-weight:600; }
   main { padding:14px 0 0; }
   main section.g { border-radius:16px; }
@@ -153,6 +157,8 @@
   <section id="s4" hidden>
     <div class="head"><h2>Confira a escolha</h2><button type="button" class="link" id="again">Analisar outra pasta</button></div>
     <p id="resume"></p>
+    <div id="miss" role="alert" hidden><span id="misstext"></span>
+      <div class="acts"><button type="button" id="retry">Tentar ler as que faltam</button><button type="button" class="link" id="ignore">Continuar sem elas</button></div></div>
     <div id="warn" role="alert" hidden></div>
     <div id="sum" class="pills"></div>
     <div class="adjust"><div class="row"><div id="slot4"></div>
@@ -180,7 +186,7 @@ const MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/f
 
 let landmarker = null, faceNote = "";
 let photos = [];            // {name, url, sharp, faceSharp, hasFace, sig}
-const overrides = new Map(); // name -> true/false (escolha manual)
+const overrides = new Map(); // id do Drive -> true/false (escolha manual)
 let analysis = null;
 const MIN = 10;             // menor quantidade que dá para pedir
 let took = 0;
@@ -206,6 +212,25 @@ function facts(on) {
   if (!on) return;
   const next = () => { $("#fact").textContent = FACTS[factAt++ % FACTS.length]; };
   next(); factTimer = setInterval(next, 6000);
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let list = [], results = [], pending = [];   // fotos da pasta, fotos lidas e posições que falharam
+let accepted = false, busy = false;          // "continuar sem elas" e cópia em andamento
+const incomplete = () => pending.length > 0 && !accepted;
+function syncMissing() {
+  $("#miss").hidden = !pending.length;
+  $("#ignore").hidden = accepted;
+  if (!pending.length) return;
+  const some = pending.slice(0, 5).map(i => list[i].copyName).join(", ") + (pending.length > 5 ? "…" : "");
+  $("#misstext").textContent = accepted
+    ? `Seguindo sem ${pending.length} foto(s) que não foram lidas: ${some}`
+    : `${pending.length} de ${list.length} fotos não foram lidas (internet ou login). A escolha está incompleta e a cópia fica travada. Faltam: ${some}`;
+}
+function lock(on) {      // durante a cópia nada muda a escolha nem dispara outra cópia
+  busy = on;
+  for (const s of ["#minus", "#plus", "#tgt", "#again", "#vtog", "#retry", "#ignore", "#open"]) $(s).disabled = on;
+  $("#out").classList.toggle("locked", on);
+  $("#send").disabled = on || incomplete() || !typed();
 }
 function limit(total) {      // devolve a quantidade ao total do ensaio e avisa
   const over = typed() > total;
@@ -337,37 +362,64 @@ async function openFolder(link) {
   if (!id) { $("#status").textContent = "Não entendi o link. Abra a pasta no Drive e copie o endereço."; return; }
   $("#status").textContent = "Listando a pasta…";
   const files = await listChildren(id);
-  const list = files.filter(f => /\.jpe?g$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-  if (!list.length) { $("#status").textContent = "Nenhum JPG encontrado nessa pasta."; return; }
+  // nomes repetidos ganham " (2)", " (3)"… para uma foto não se confundir com a outra
+  const items = files.filter(f => f.mimeType !== "application/vnd.google-apps.folder");
+  const count = new Map(), taken = new Set(items.map(f => f.name));
+  for (const f of [...items].sort((a, b) => a.id.localeCompare(b.id))) {
+    let k = count.get(f.name) || 0;
+    f.copyName = f.name;
+    if (k) {
+      do { k++; f.copyName = f.name.replace(/(\.[^.]+)?$/, ` (${k})$1`); } while (taken.has(f.copyName));
+      taken.add(f.copyName);
+    }
+    count.set(f.name, k || 1);
+  }
+  const jpgs = items.filter(f => /\.jpe?g$/i.test(f.name)).sort((a, b) => a.copyName.localeCompare(b.copyName, undefined, { numeric: true }));
+  if (!jpgs.length) { $("#status").textContent = "Nenhum JPG encontrado nessa pasta."; return; }
+  list = jpgs; results = new Array(list.length); pending = []; accepted = false;
   folderId = id; byStem = new Map();
   limit(list.length);
-  for (const f of files) { const k = stem(f.name).toLowerCase(); (byStem.get(k) || byStem.set(k, []).get(k)).push(f); }
+  for (const f of items) { const k = stem(f.name).toLowerCase(); (byStem.get(k) || byStem.set(k, []).get(k)).push(f); }
   photos.forEach(p => URL.revokeObjectURL(p.url)); photos = []; overrides.clear(); analysis = null;
   $("#out").innerHTML = ""; $("#sum").innerHTML = "";
   $("#send").disabled = true;
   setStep(3); $("#bar i").style.width = "0";
   if (!landmarker && !faceNote) await loadFace();
-  const t0 = performance.now(), results = new Array(list.length), failed = [];
+  const t0 = performance.now();
+  await readPhotos(list.map((_, i) => i), () => { took = Math.round((performance.now() - t0) / 1000); });
+}
+
+async function download(id) {      // queda de internet: tenta três vezes antes de desistir
+  for (let attempt = 0; ; attempt++) {
+    try { return await (await api(`files/${id}?alt=media&supportsAllDrives=true`)).blob(); }
+    catch (e) {
+      if (attempt >= 2 || !(e instanceof TypeError)) throw e;
+      await sleep(1000 * 2 ** attempt);
+    }
+  }
+}
+async function readPhotos(indices, onDone) {
+  const failed = [];
   let next = 0, done = 0;
+  setStep(3); $("#bar i").style.width = "0";
   const worker = async () => {
-    while (next < list.length) {
-      const i = next++, f = list[i];
+    while (next < indices.length) {
+      const i = indices[next++], f = list[i];
       try {
-        const blob = await (await api(`files/${f.id}?alt=media&supportsAllDrives=true`)).blob();
-        results[i] = { ...await extract(new File([blob], f.name, { type: "image/jpeg" })), id: f.id };
-      } catch (e) { console.warn("Falhou:", f.name, e); failed.push(f.name); }
-      $("#bar i").style.width = (++done / list.length * 100) + "%";
-      $("#status").textContent = `Analisando ${done} de ${list.length}…`;
+        const blob = await download(f.id);
+        results[i] = { ...await extract(new File([blob], f.copyName, { type: "image/jpeg" })), id: f.id, source: f };
+      } catch (e) { console.warn("Falhou:", f.copyName, e); failed.push(i); }
+      $("#bar i").style.width = (++done / indices.length * 100) + "%";
+      $("#status").textContent = `Analisando ${done} de ${indices.length}…`;
     }
   };
   await Promise.all(Array.from({ length: 6 }, worker));
+  pending = failed.sort((a, b) => a - b);
   photos = results.filter(Boolean);
   if (!photos.length) throw new Error("nenhuma foto pôde ser lida");
+  onDone?.();
   setStep(4);
-  const secs = Math.round((performance.now() - t0) / 1000);
-  took = secs;
-  $("#status").textContent = `${faceNote}` +
-    (failed.length ? ` ATENÇÃO: ${failed.length} não puderam ser lidas (${failed.slice(0, 5).join(", ")}).` : "");
+  $("#status").textContent = faceNote;
   render();
 }
 
@@ -430,7 +482,7 @@ function analyze() {
   analysis = { groups, status, target: T };
 }
 
-const isPick = i => { const o = overrides.get(photos[i].name); return o === undefined ? analysis.status[i].pick : o; };
+const isPick = i => { const o = overrides.get(photos[i].id); return o === undefined ? analysis.status[i].pick : o; };
 
 function render() {
   if (!photos.length) return;
@@ -449,12 +501,13 @@ function render() {
     pill("red", blurry, "tremidas ou desfocadas", "saíram por falta de nitidez") +
     pill("gray", dups, "repetidas", "já há outra da mesma pose") +
     pill("", groups.length, "grupos de pose", "fotos parecidas ficam juntas");
-  $("#send").disabled = false; $("#done").hidden = true;
+  syncMissing();
+  $("#send").disabled = busy || incomplete(); $("#done").hidden = true;
   $("#sendinfo").textContent = `${keep} fotos · os originais não mudam`;
 
   $("#out").innerHTML = groups.map((g, k) => {
     const figs = g.map(i => {
-      const p = photos[i], s = status[i], pick = isPick(i), manual = overrides.has(p.name);
+      const p = photos[i], s = status[i], pick = isPick(i), manual = overrides.has(p.id);
       const cls = pick ? "pick" : s.blur ? "rej" : "dup";
       const tag = pick ? (manual ? "✓ fica (sua escolha)" : "✓ fica") : s.blur ? "sai · tremida/desfocada" : "sai · repetida";
       const sc = (p.hasFace ? p.faceSharp : p.sharp);
@@ -469,7 +522,7 @@ function render() {
 const full = new Map();   // id -> url do original (guarda só as últimas, para não encher a memória)
 let current = -1;
 const order = () => analysis.groups.flat();   // mesma ordem da tela
-const toggle = i => { overrides.set(photos[i].name, !isPick(i)); render(); };
+const toggle = i => { if (busy) return; overrides.set(photos[i].id, !isPick(i)); render(); };
 function viewInfo() {
   const i = current, pick = isPick(i), list = order();
   $("#vinfo").textContent = `${photos[i].name} · ${list.indexOf(i) + 1} de ${list.length} · ${pick ? "fica" : analysis.status[i].blur ? "sai · tremida/desfocada" : "sai · repetida"}`;
@@ -545,18 +598,24 @@ $("#open").addEventListener("click", async () => {
   finally { $("#open").disabled = false; }
 });
 $("#tgt").addEventListener("input", () => {
-  if (typed()) { if (photos.length) limit(photos.length); target = typed(); $("#status").textContent = ""; render(); }
+  if (typed()) { if (photos.length) limit(incomplete() ? list.length : photos.length); target = typed(); $("#status").textContent = ""; render(); }
   else { askQty(); $("#send").disabled = true; }
 });
 // copia as escolhidas (e os RAWs de mesmo nome) para "Definitivas" dentro da pasta do ensaio; originais ficam intactos
 async function sendChosen() {
-  const files = photos.flatMap((p, i) => isPick(i) ? byStem.get(stem(p.name).toLowerCase()) || [] : []);
+  const chosen = new Map();
+  photos.forEach((p, i) => {
+    if (!isPick(i)) return;
+    chosen.set(p.source.id, p.source);
+    for (const f of byStem.get(stem(p.source.name).toLowerCase()) || []) if (!/\.jpe?g$/i.test(f.name)) chosen.set(f.id, f);
+  });
+  const files = [...chosen.values()];
   const raws = files.filter(f => !/\.jpe?g$/i.test(f.name)).length;
   const FOLDER = "application/vnd.google-apps.folder";
   const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   let dir = (await listChildren(folderId)).find(f => f.name === "Definitivas" && f.mimeType === FOLDER);
   const existing = new Set(dir ? (await listChildren(dir.id)).map(f => f.name) : []);
-  const wanted = new Set(files.map(f => f.name));
+  const wanted = new Set(files.map(f => f.copyName));
   const extra = [...existing].filter(n => !wanted.has(n)).length;
   const added = [...wanted].filter(n => !existing.has(n)).length;
   const question = extra
@@ -566,19 +625,26 @@ async function sendChosen() {
   if (!dir) dir = await (await post("files?fields=id&supportsAllDrives=true", { name: "Definitivas", mimeType: FOLDER, parents: [folderId] })).json();
   let done = 0, skipped = 0;
   for (const f of files) {
-    if (existing.has(f.name)) { skipped++; continue; }
-    await post(`files/${f.id}/copy?fields=id&supportsAllDrives=true`, { name: f.name, parents: [dir.id] });
+    if (existing.has(f.copyName)) { skipped++; continue; }
+    await post(`files/${f.id}/copy?fields=id&supportsAllDrives=true`, { name: f.copyName, parents: [dir.id] });
     $("#status").textContent = `Copiando ${++done + skipped} de ${files.length}…`;
   }
   $("#status").textContent = ""; $("#done").hidden = false;
   $("#done").textContent = `✓ Pronto! ${done} arquivos copiados para "Definitivas"${skipped ? `, ${skipped} já existiam e foram mantidos` : ""}. Os originais não foram alterados.`;
 }
 $("#send").addEventListener("click", async () => {
-  $("#send").disabled = $("#open").disabled = true; $("#done").hidden = true;
+  if (busy || incomplete()) return;
+  lock(true); $("#done").hidden = true;
   try { await sendChosen(); }
   catch (e) { $("#status").textContent = "A cópia parou: " + e.message + ". Clique de novo para continuar de onde parou."; }
-  finally { $("#send").disabled = $("#open").disabled = false; }
+  finally { lock(false); }
 });
+$("#retry").addEventListener("click", async () => {
+  accepted = false;
+  try { await readPhotos([...pending]); }
+  catch (e) { setStep(4); $("#status").textContent = "Não consegui ler: " + e.message; }
+});
+$("#ignore").addEventListener("click", () => { accepted = true; render(); });
 setStep(1);
 </script>
 </body>
